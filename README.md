@@ -1,5 +1,7 @@
 # 自転車ナビ(自分用 Android アプリ)
 
+> 開発の続きは **[docs/HANDOFF.md](docs/HANDOFF.md)**(引き継ぎ資料)から。
+
 自転車で使うナビゲーションアプリです。**① 現在地の追従 → ② ルート案内** の優先度で作り、通信量を抑える工夫をしています。
 
 ## インストールと更新
@@ -27,7 +29,7 @@
 |---|---|
 | `www/` | アプリの画面と処理(HTML/JavaScript)。`nav-core.js`(ルート計算)、`record-core.js`(走行記録の計算・GPX)、`app.js`(本体) |
 | `android/` | Android プロジェクト(Capacitor 8) |
-| `tests/` | ロジックのテスト(ビルド時に自動実行) |
+| `tests/` | ロジックのテスト(ビルド時に自動実行)、`tests/e2e/` はブラウザでの動作テスト一式 |
 | `.github/workflows/android.yml` | APK の自動作成 |
 
 外部サービス(無料・キー不要):OpenFreeMap(地図)、FOSSGIS OSRM(自転車ルート)、Nominatim(名前検索)、Overpass API(ジャンル検索。overpass-api.de → overpass.private.coffee → overpass.osm.jp の順に試し、全部つながらない時は Nominatim で予備検索)。地図データ © OpenStreetMap contributors。
