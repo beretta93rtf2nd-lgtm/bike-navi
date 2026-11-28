@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+*.p12
+*.jks
+*.keystore
+ANDROID_KEYSTORE_B64.txt

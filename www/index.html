@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>自転車ナビ</title>
+<meta name="theme-color" content="#0e1a2b">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<style>
+/* 屋外・走行中に読める高コントラスト。端末内蔵フォントのみ(フォント通信なし) */
+:root{--sat:var(--safe-area-inset-top,env(safe-area-inset-top,0px));--sab:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px));--ink:#0e1a2b;--panel:#ffffff;--sub:#5a6677;--line:#e3e7ee;--blue:#1257d6;--rec:#e0281c;--warn:#d93a1e;--shadow:0 6px 24px rgba(14,26,43,.18)}
+@media (prefers-color-scheme:dark){:root{--ink:#eef2f7;--panel:#16202e;--sub:#9aa7b8;--line:#2a3646;--shadow:0 6px 24px rgba(0,0,0,.5)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0e1a2b;color:var(--ink);font:16px/1.45 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif}
+#map{position:fixed;inset:0}
+button{font:inherit;color:inherit;border:0;border-radius:14px;min-height:48px;padding:0 16px;background:var(--line);cursor:pointer;font-weight:700}
+button.pri{background:var(--blue);color:#fff}
+button.warn{background:var(--warn);color:#fff}
+button.rec{background:var(--rec);color:#fff}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offset:2px}
+[hidden]{display:none!important}
+
+/* 検索(必要な時だけ表示) */
+#top{position:fixed;left:0;right:0;top:0;padding:calc(var(--sat) + 10px) 12px 0;z-index:7}
+.card{background:var(--panel);border-radius:16px;box-shadow:var(--shadow)}
+#search{display:flex;gap:6px;padding:6px}
+#search input{flex:1;border:0;background:transparent;color:var(--ink);font-size:16px;padding:0 10px;min-height:44px}
+#search button{min-height:44px;padding:0 14px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:8px 6px 6px;scrollbar-width:none}
+.chips button{flex:none;min-height:38px;padding:0 14px;border-radius:19px;font-size:14px;font-weight:700;background:var(--line)}
+.chips button.on{background:var(--blue);color:#fff}
+#subgenres{border-top:1px solid var(--line)}
+#results{margin-top:6px;max-height:55vh;overflow-y:auto}
+#results .msg{padding:14px;color:var(--sub)}
+#results button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border-radius:0;background:transparent;border-bottom:1px solid var(--line);padding:10px 14px;font-weight:400}
+#results .nm{flex:1;min-width:0}
+#results b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#results small{color:var(--sub);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#results .km{flex:none;font-weight:800;font-size:15px}
+
+/* 曲がり角バナー */
+#banner{position:fixed;left:0;right:0;top:0;z-index:6;background:#0e1a2b;color:#fff;padding:calc(var(--sat) + 10px) 16px 12px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow)}
+#bArrow{width:64px;height:64px;flex:none}
+#bDist{font-size:40px;font-weight:800;line-height:1;letter-spacing:-.5px}
+#bText{font-size:19px;font-weight:700;margin-top:4px}
+#bName{font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 右側ボタン */
+#fabs{position:fixed;right:12px;bottom:calc(var(--sheet,140px) + 14px);display:flex;flex-direction:column;align-items:center;gap:10px;z-index:4}
+.fab{width:56px;height:56px;padding:0;border-radius:50%;background:var(--panel);box-shadow:var(--shadow);display:grid;place-items:center;position:relative}
+.fab svg{width:28px;height:28px}
+.fab.on{background:var(--blue);color:#fff}
+#btnRec.live::after{content:"";position:absolute;top:6px;right:6px;width:12px;height:12px;border-radius:50%;background:var(--rec);border:2px solid var(--panel)}
+#dataChip{font-size:11px;font-weight:700;width:56px;height:34px;border-radius:17px;background:var(--panel);box-shadow:var(--shadow);min-height:0;padding:0}
+
+/* 速度メーター(左下) */
+#meter{position:fixed;left:12px;bottom:calc(var(--sheet,140px) + 14px);z-index:4;padding:8px 14px;min-width:112px}
+#meter .v{font-size:40px;font-weight:800;line-height:1}
+#meter .u{font-size:13px;color:var(--sub);margin-left:4px;font-weight:700}
+#meter .r{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:15px;font-weight:700;line-height:1.35}
+#meter .r span{display:block}
+#meter .st{font-size:12px;color:var(--rec);font-weight:800}
+#meter .st.p{color:var(--sub)}
+
+/* 下部パネル */
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--panel);border-radius:20px 20px 0 0;box-shadow:var(--shadow);padding:14px 16px calc(var(--sab) + 14px)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1 1 auto}
+.ttl{font-size:18px;font-weight:800;margin:0 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{margin:0 0 12px;color:var(--sub)}.meta b{color:var(--ink);font-size:18px}
+.hint{margin:2px 0 8px;color:var(--sub)}
+.small{font-size:13px;color:var(--sub);margin:10px 0 0}
+#recents{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+#recents button{flex:none;min-height:40px;font-weight:600;font-size:14px;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;margin-bottom:12px}
+.stats b{font-size:30px;font-weight:800;display:block;line-height:1.1}.stats span{font-size:12px;color:var(--sub)}
+#updBar{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 10px;border-radius:12px;background:#e8f0ff;color:#0e1a2b;font-size:14px;font-weight:700}#updBar span{flex:1}#updBar button{min-height:36px;padding:0 14px}
+#trackBar{display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 10px;border-radius:12px;background:var(--line);font-size:14px;font-weight:700}
+#trackBar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#trackBar button{min-height:36px;padding:0 12px;background:var(--panel)}
+
+/* 下から出るパネル(記録・設定) */
+.modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:grid;place-items:end center}
+.modal .box{background:var(--panel);width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 16px calc(var(--sab) + 16px);max-height:86vh;overflow-y:auto}
+.modal h2{margin:0 0 10px;font-size:20px}
+.modal h3{margin:18px 0 8px;font-size:16px}
+.modal dl{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:0 0 14px}.modal dd{margin:0;font-weight:700;text-align:right}
+.modal ul{margin:0 0 14px;padding-left:1.2em;color:var(--sub);font-size:14px}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 14px;text-align:center}
+.big div{background:var(--line);border-radius:12px;padding:8px 4px}
+.big b{display:block;font-size:22px;font-weight:800;white-space:nowrap}.big span{font-size:12px;color:var(--sub)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sw small{display:block;color:var(--sub);font-size:13px}
+.sw button{min-width:84px}
+.trk{border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.trk p{margin:0 0 8px}.trk b{font-size:16px}.trk small{color:var(--sub);display:block}
+.trk .row button{min-height:40px;font-size:14px;padding:0 10px}
+.empty{color:var(--sub);font-size:14px}
+
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--sat) + 76px);z-index:30;background:#0e1a2b;color:#fff;padding:10px 16px;border-radius:12px;max-width:90vw;box-shadow:var(--shadow);font-size:15px}
+#fatal{position:fixed;inset:0;z-index:40;background:#0e1a2b;color:#fff;display:grid;place-items:center;padding:24px;text-align:center}
+.me{width:44px;height:44px}
+.me svg{width:44px;height:44px;overflow:visible}
+.maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top" hidden>
+  <div class="card">
+    <form id="search" autocomplete="off">
+      <input id="q" type="search" placeholder="行き先の名前・住所" enterkeyhint="search" aria-label="行き先を検索">
+      <button type="submit" class="pri">検索</button>
+      <button type="button" id="closeSearch" aria-label="検索を閉じる">✕</button>
+    </form>
+    <div class="chips" id="genres"></div>
+    <div class="chips" id="subgenres" hidden></div>
+  </div>
+  <div id="results" class="card" hidden></div>
+</div>
+
+<div id="banner" hidden>
+  <svg id="bArrow" viewBox="0 0 100 100" aria-hidden="true"></svg>
+  <div style="flex:1">
+    <div id="bDist">--</div>
+    <div id="bText">ルートに沿って進んでください</div>
+    <div id="bName"></div>
+  </div>
+</div>
+
+<div id="meter" class="card" hidden>
+  <div><span class="v" id="mSpeed">0</span><span class="u">km/h</span></div>
+  <div class="r" id="mRec" hidden>
+    <span class="st" id="mState">● 記録中</span>
+    <span id="mDist">0.00 km</span>
+    <span id="mTime">0:00:00</span>
+  </div>
+</div>
+
+<div id="fabs">
+  <button id="btnSearch" class="fab" aria-label="検索"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
+  <button id="btnRec" class="fab" aria-label="走行記録"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="5" fill="#e0281c"/></svg></button>
+  <button id="dataChip" aria-label="設定と通信量">0 KB</button>
+  <button id="btnLocate" class="fab" aria-label="現在地"></button>
+</div>
+
+<section id="sheet">
+  <div id="trackBar" hidden><span id="trackLabel"></span><button id="trackClose">表示をやめる</button></div>
+  <div id="updBar" hidden><span id="updText">新しい版があります</span><button id="updGo" class="pri">更新</button></div>
+  <div data-s="idle">
+    <p class="hint">虫眼鏡で検索するか、地図を長押しして行き先を決めます</p>
+    <div id="recents"></div>
+  </div>
+  <div data-s="pick" hidden>
+    <p class="ttl">この地点へ案内しますか?</p>
+    <p class="meta" id="pickInfo"></p>
+    <div class="row"><button id="pickGo" class="pri">ここへ案内</button><button id="pickNo">やめる</button></div>
+  </div>
+  <div data-s="preview" hidden>
+    <p class="ttl" id="pvName"></p>
+    <p class="meta"><b id="pvDist"></b> ・ 約<b id="pvTime"></b></p>
+    <div class="row"><button id="go" class="pri">案内開始</button><button id="demo">デモ走行</button><button id="cancel">取消</button></div>
+    <p class="small">通信を節約するには、右の通信量ボタンからルート周辺の地図を事前に保存できます(Wi-Fi接続時がおすすめ)。</p>
+  </div>
+  <div data-s="nav" hidden>
+    <div class="stats">
+      <div><b id="nRemain">--</b><span>残り</span></div>
+      <div><b id="nEta">--:--</b><span>到着予定</span></div>
+    </div>
+    <div class="row"><button id="stop" class="warn">案内終了</button></div>
+  </div>
+</section>
+
+<!-- 走行記録 -->
+<div id="mdRec" class="modal" hidden>
+  <div class="box" role="dialog" aria-labelledby="recTitle">
+    <h2 id="recTitle">走行記録</h2>
+    <div class="big">
+      <div><b id="rDist">0.00</b><span>距離 km</span></div>
+      <div><b id="rTime">0:00:00</b><span>走行時間</span></div>
+      <div><b id="rAvg">0.0</b><span>平均 km/h</span></div>
+    </div>
+    <p class="small" style="margin:-6px 0 12px" id="rMore"></p>
+    <div class="row" id="recIdle"><button id="recStart" class="rec">記録を開始</button></div>
+    <div class="row" id="recLive" hidden><button id="recPause">一時停止</button><button id="recStop" class="rec">終了して保存</button></div>
+    <div class="row" id="recDiscardRow" hidden style="margin-top:8px"><button id="recDiscard">保存せずに破棄</button></div>
+    <h3>保存した記録</h3>
+    <div id="trackList"></div>
+    <div class="row" style="margin-top:12px"><button data-close>閉じる</button></div>
+  </div>
+</div>
+
+<!-- 設定と通信量 -->
+<div id="mdSet" class="modal" hidden>
+  <div class="box" role="dialog" aria-labelledby="setTitle">
+    <h2 id="setTitle">設定と通信量</h2>
+    <div class="sw"><div>音声案内<small>曲がり角の300m手前と60m手前で読み上げ</small></div><button id="tgVoice"></button></div>
+    <div class="sw"><div>速度で自動ズーム<small>時速10km未満は拡大、20km以上は縮小</small></div><button id="tgZoom"></button></div>
+    <div class="sw"><div>案内中は画面を消さない<small>ハンドルに付けて見る場合はオン。記録だけなら画面を消しても続きます</small></div><button id="tgAwake"></button></div>
+    <h3>アプリの更新</h3>
+    <p class="small" style="margin:0 0 8px" id="verInfo">このアプリ:ビルド -</p>
+    <div class="row"><button id="btnUpd">更新を確認</button><button id="btnUpdGo" class="pri" hidden>新しい版に更新</button></div>
+    <h3>通信量(今日)</h3>
+    <dl>
+      <dt>ネットワークから受信</dt><dd id="stNet">0 KB</dd>
+      <dt>保存済みの地図を再利用</dt><dd id="stHits">0件</dd>
+      <dt>ルート・検索の問い合わせ</dt><dd id="stApi">0回</dd>
+    </dl>
+    <ul>
+      <li>GPS自体は通信を使いません。通信するのは地図と、ルート・検索の問い合わせだけです。</li>
+      <li>一度表示した地図は端末に保存され、2回目からは通信しません。</li>
+    </ul>
+    <p class="small" id="preInfo" style="margin:0 0 10px"></p>
+    <div class="row">
+      <button id="btnPre" class="pri">ルート周辺の地図を保存</button>
+      <button id="btnClear">保存した地図を削除</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button data-close>閉じる</button></div>
+  </div>
+</div>
+
+<div id="mdMsg" class="modal" hidden>
+  <div class="box" role="dialog" aria-labelledby="msgTitle">
+    <h2 id="msgTitle"></h2>
+    <p id="msgBody" style="margin:0 0 14px"></p>
+    <div class="row" id="msgBtns"></div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<div id="fatal" hidden><div><p style="font-size:20px;font-weight:800">地図を読み込めませんでした</p><p>初回はネットワーク接続が必要です。接続してからアプリを開き直してください。</p></div></div>
+
+<script src="lib/maplibre-gl.js"></script>
+<script src="nav-core.js"></script>
+<script src="record-core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

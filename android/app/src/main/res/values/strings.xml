@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">自転車ナビ</string>
+    <string name="title_activity_main">自転車ナビ</string>
+    <string name="package_name">io.github.bikenavi.app</string>
+    <string name="custom_url_scheme">io.github.bikenavi.app</string>
+    <string name="capacitor_background_geolocation_notification_channel_name">走行中の位置情報</string>
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_tracking</string>
+</resources>

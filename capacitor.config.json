@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.bikenavi.app",
+  "appName": "自転車ナビ",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

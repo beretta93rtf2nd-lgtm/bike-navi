@@ -1,0 +1,79 @@
+# main に変更が入るたびに、Android アプリ(APK)を作って GitHub の Releases に置く
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Logic tests
+        run: |
+          node tests/core.test.js
+          node tests/record.test.js
+
+      - name: Copy web files into the Android project
+        run: npx cap sync android
+
+      - name: Restore signing key
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::warning::署名鍵(ANDROID_KEYSTORE_B64)が未登録のため、動作確認用のビルドだけ行い、Releases には置きません。"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          KEYSTORE_PASSWORD: bikenavi-release
+          KEY_ALIAS: bikenavi
+          KEY_PASSWORD: bikenavi-release
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk "bike-navi-build${{ github.run_number }}.apk"
+
+      - name: Publish release
+        if: steps.key.outputs.signed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: 自転車ナビ ビルド${{ github.run_number }}
+          body: ${{ github.event.head_commit.message || '手動ビルド' }}
+          files: bike-navi-build${{ github.run_number }}.apk
+          make_latest: true
