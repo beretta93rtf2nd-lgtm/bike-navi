@@ -39,6 +39,11 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 #results b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #results small{color:var(--sub);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #results .km{flex:none;font-weight:800;font-size:15px}
+#results .gcard{padding:12px 14px}
+#results .gcard p{margin:0 0 10px;font-size:15px}
+#results .gcard button{display:flex;justify-content:center;width:auto;flex:1 1 auto;border-radius:14px;border-bottom:0;background:var(--line);font-weight:700;padding:0 14px;min-height:46px}
+#results .gcard button.pri{background:var(--blue);color:#fff}
+#pickInfo{white-space:pre-line}
 
 /* 曲がり角バナー */
 #banner{position:fixed;left:0;right:0;top:0;z-index:6;background:#0e1a2b;color:#fff;padding:calc(var(--sat) + 10px) 16px 12px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow)}
@@ -154,7 +159,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
     <div id="recents"></div>
   </div>
   <div data-s="pick" hidden>
-    <p class="ttl">この地点へ案内しますか?</p>
+    <p class="ttl">この場所へ案内しますか?</p>
     <p class="meta" id="pickInfo"></p>
     <div class="row"><button id="pickGo" class="pri">ここへ案内</button><button id="pickNo">やめる</button></div>
   </div>
@@ -249,6 +254,7 @@ window.addEventListener('unhandledrejection', function (e) { var r = e.reason; v
 <script src="lib/maplibre-gl.js"></script>
 <script src="nav-core.js"></script>
 <script src="record-core.js"></script>
+<script src="share-core.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

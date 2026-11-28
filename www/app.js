@@ -16,8 +16,11 @@ const BrowserP = plug('Browser');
 const FS = plug('Filesystem');
 const ShareP = plug('Share');
 const LN = plug('LocalNotifications');
+const AppLauncher = plug('AppLauncher');
+const ShareIn = plug('ShareIn');
 const REPO = 'beretta93rtf2nd-lgtm/bike-navi';
 const C = window.NavCore;
+const SC = window.ShareCore;
 const RC = window.RecordCore;
 const $ = (id) => document.getElementById(id);
 const ls = {
@@ -48,20 +51,20 @@ function food(cu, nm) {
   return q;
 }
 const GENRES = [
-  { label: 'コンビニ', q: ['nwr["shop"="convenience"]'], nq: 'convenience store' },
+  { label: 'コンビニ', q: ['nwr["shop"="convenience"]'], nq: 'convenience store', gq: 'コンビニ' },
   { label: '飲食店', sub: [
-    { label: 'すべて', q: [FOOD_ANY], nq: 'restaurant' },
+    { label: 'すべて', q: [FOOD_ANY], nq: 'restaurant', gq: '飲食店' },
     { label: 'ラーメン', q: food('ramen', 'ラーメン|らーめん|拉麺|中華そば'), nq: 'ラーメン' },
     { label: 'カレー', q: food('curry|indian|nepalese', 'カレー|curry'), nq: 'カレー' },
     { label: '中華', q: food('chinese|dumpling', '中華|餃子'), nq: '中華' },
     { label: '和食', q: food('japanese|sushi|soba|udon|tempura|tonkatsu|teishoku|donburi|okonomiyaki|unagi|kaiseki', '食堂|定食|和食|とんかつ|天ぷら|丼'), nq: '食堂' },
-    { label: 'そば・うどん', q: food('soba|udon', 'そば|蕎麦|うどん'), nq: 'そば' },
+    { label: 'そば・うどん', q: food('soba|udon', 'そば|蕎麦|うどん'), nq: 'そば', gq: 'そば うどん' },
     { label: '寿司', q: food('sushi', '寿司|鮨|すし'), nq: '寿司' },
     { label: '焼肉', q: food('yakiniku|barbecue|korean_barbecue', '焼肉|焼き肉'), nq: '焼肉' },
     { label: '洋食', q: food('western|italian|pizza|french|steak_house|pasta|yoshoku', '洋食|イタリア|パスタ|ピザ|ステーキ|ハンバーグ'), nq: '洋食' },
     { label: 'ファストフード', q: ['nwr["amenity"="fast_food"]'], nq: 'fast food' },
   ] },
-  { label: 'トイレ', q: ['nwr["amenity"="toilets"]'], nq: 'toilets' },
+  { label: 'トイレ', q: ['nwr["amenity"="toilets"]'], nq: 'toilets', gq: '公衆トイレ' },
   { label: '駐輪場', q: ['nwr["amenity"="bicycle_parking"]'], nq: 'bicycle parking' },
   { label: '自転車店', q: ['nwr["shop"="bicycle"]'], nq: 'bicycle shop' },
   { label: '駅', q: ['nwr["railway"="station"]'], nq: 'railway station' },
@@ -348,14 +351,22 @@ if (!window.maplibregl) {
   });
   ['touchend', 'touchmove', 'dragstart', 'zoomstart'].forEach((ev) => map.on(ev, () => clearTimeout(lpTimer)));
   map.on('contextmenu', (e) => { if (!S.nav) askPick(e.lngLat); });
-  function askPick(ll) {
-    S.pick = { lng: ll.lng, lat: ll.lat, name: '指定した地点' };
-    $('pickInfo').textContent = S.pos ? '現在地から直線で ' + C.fmtDist(C.dist(S.pos, [ll.lng, ll.lat])) : '';
+  let pickMarker = null;
+  function askPick(ll, name, note) {
+    S.pick = { lng: ll.lng, lat: ll.lat, name: name || '指定した地点' };
+    const lines = [];
+    if (name) lines.push(name);
+    if (S.pos) lines.push('現在地から直線で ' + C.fmtDist(C.dist(S.pos, [ll.lng, ll.lat])));
+    if (note) lines.push(note);
+    $('pickInfo').textContent = lines.join('\n');
+    if (!pickMarker) pickMarker = new maplibregl.Marker({ color: '#ff8a00' });
+    pickMarker.setLngLat([ll.lng, ll.lat]).addTo(map);
     if (navigator.vibrate) navigator.vibrate(30);
     closeSearch(); setSheet('pick');
   }
-  $('pickGo').onclick = () => { if (S.pick) setDest(S.pick); };
-  $('pickNo').onclick = () => { S.pick = null; setSheet('idle'); };
+  function clearPick() { S.pick = null; if (pickMarker) pickMarker.remove(); }
+  $('pickGo').onclick = () => { const p = S.pick; clearPick(); if (p) setDest(p); };
+  $('pickNo').onclick = () => { clearPick(); setSheet('idle'); };
 
   /* ---------- ① 現在地の追従 ---------- */
   const ICON_LOC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="7"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg>';
@@ -505,14 +516,14 @@ if (!window.maplibregl) {
     const g = $('genres'); g.textContent = '';
     GENRES.forEach((gen) => g.appendChild(chip(gen.label, activeGenre === gen, () => {
       activeGenre = gen; renderGenres();
-      if (gen.sub) { renderSub(gen); } else { $('subgenres').hidden = true; genreSearch(gen.label, gen.q, gen.nq); }
+      if (gen.sub) { renderSub(gen); } else { $('subgenres').hidden = true; genreViaGoogle(gen.label, gen); }
     })));
   }
   let activeSub = null;
   function renderSub(gen) {
     const s = $('subgenres'); s.hidden = false; s.textContent = '';
     gen.sub.forEach((sub) => s.appendChild(chip(sub.label, activeSub === sub, () => {
-      activeSub = sub; renderSub(gen); genreSearch(sub.label === 'すべて' ? '飲食店' : sub.label, sub.q, sub.nq);
+      activeSub = sub; renderSub(gen); genreViaGoogle(sub.label === 'すべて' ? '飲食店' : sub.label, sub);
     })));
   }
 
@@ -558,6 +569,85 @@ if (!window.maplibregl) {
       })), '見つかりませんでした。別の言い方で試してください');
     } catch (err) { busy('検索できませんでした(' + err.message + ')。通信状況を確認してください'); window.__errs && window.__errs.push('search: ' + err.message); }
   });
+
+  /* ---------- ジャンル検索:Googleマップで探して「共有」で戻ってくる ---------- */
+  function gmapsUrl(q) {
+    const o = origin();
+    if (NATIVE) return 'geo:' + o[1].toFixed(6) + ',' + o[0].toFixed(6) + '?q=' + encodeURIComponent(q);
+    return 'https://www.google.com/maps/search/' + encodeURIComponent(q) + '/@' + o[1].toFixed(6) + ',' + o[0].toFixed(6) + ',15z';
+  }
+  async function openGoogleMaps(q) {
+    if (AppLauncher) {
+      try { await AppLauncher.openUrl({ url: gmapsUrl(q) }); return true; } catch (e) {}
+      try { await AppLauncher.openUrl({ url: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) }); return true; } catch (e) {}
+      toast('Googleマップを開けませんでした'); return false;
+    }
+    window.open(gmapsUrl(q), '_blank'); return true;
+  }
+  function genreViaGoogle(label, def) {
+    const q = def.gq || label;
+    const box = $('results'); box.hidden = false; box.textContent = '';
+    const card = document.createElement('div'); card.className = 'gcard';
+    const t = document.createElement('p');
+    t.textContent = 'Googleマップで「' + q + '」を開きます。お店を選んだら「共有」→「自転車ナビで案内」を押すと、ここに戻って行き先に設定できます。';
+    const row = document.createElement('div'); row.className = 'row';
+    const b1 = document.createElement('button'); b1.className = 'pri'; b1.textContent = 'Googleマップを開く'; b1.onclick = () => openGoogleMaps(q);
+    const b2 = document.createElement('button'); b2.textContent = 'アプリ内で検索(予備)'; b2.onclick = () => genreSearch(label, def.q, def.nq);
+    row.append(b1, b2); card.append(t, row); box.appendChild(card);
+    openGoogleMaps(q);
+  }
+
+  /* ---------- 共有された場所を行き先にする ---------- */
+  async function resolveFinalUrl(url) {
+    if (!NativeHttp) return url;
+    try {
+      const r = await NativeHttp.request({ url: url, method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) BikeNavi/1.0' }, connectTimeout: 8000, readTimeout: 10000 });
+      return (r && r.url) ? String(r.url) : url;
+    } catch (e) { return url; }
+  }
+  async function geocodeAddress(addr) { // 国土地理院の住所検索(日本の住所に強い)
+    addStat('api', 1);
+    const j = await apiJson('https://msearch.gsi.go.jp/address-search/AddressSearch?q=' + encodeURIComponent(addr));
+    if (Array.isArray(j) && j.length && j[0].geometry) { const c = j[0].geometry.coordinates; return { lng: +c[0], lat: +c[1] }; }
+    return null;
+  }
+  async function searchNameNear(name) {
+    const o = origin();
+    const u = new URL(NOMINATIM);
+    u.search = new URLSearchParams({ q: name, format: 'jsonv2', limit: '1', countrycodes: 'jp', bounded: '1', viewbox: [o[0] - 0.1, o[1] + 0.08, o[0] + 0.1, o[1] - 0.08].join(',') });
+    addStat('api', 1);
+    const l = await apiJson(u.toString());
+    return l.length ? { lng: +l[0].lon, lat: +l[0].lat } : null;
+  }
+  async function handleShared(text, subject) {
+    if (S.nav) { toast('案内中は行き先を変えられません。案内を終了してから、もう一度共有してください', 5000); return; }
+    closeSearch();
+    const info = SC.parse(text, subject);
+    let c = info.coords, how = '';
+    toast('共有された場所を読み取っています…', 3000);
+    try {
+      if (!c && info.url && /^https?:/.test(info.url)) {
+        const fin = await resolveFinalUrl(info.url);
+        c = SC.coordsFromUrl(fin);
+        const q = SC.queryFromUrl(fin);
+        if (!info.address && q) info.address = SC.addressFrom(q);
+        if (info.name === '共有された場所' && q) info.name = q.split(/,\s*/)[0];
+      }
+      if (!c && info.address) { c = await geocodeAddress(info.address); if (c) how = '住所から位置を求めました(数十m程度ずれることがあります)'; }
+      if (!c && info.name && info.name !== '共有された場所') { c = await searchNameNear(info.name); if (c) how = '店名から位置を求めました。地図で場所を確かめてください'; }
+    } catch (e) { window.__errs && window.__errs.push('share: ' + e.message); }
+    if (!c) {
+      dialog('場所を読み取れませんでした', '共有された内容から位置が分かりませんでした。お手数ですが、地図を長押しして行き先を決めてください。\n\n受け取った内容:' + String(text).slice(0, 160), [['閉じる', '', null]]);
+      return;
+    }
+    S.follow = false; renderLocate();
+    map.jumpTo({ center: [c.lng, c.lat], zoom: 17, bearing: 0 });
+    askPick({ lng: c.lng, lat: c.lat }, info.name, how);
+  }
+  async function checkShared() {
+    if (!ShareIn) return;
+    try { const r = await ShareIn.getPending(); if (r && r.text) handleShared(r.text, r.subject); } catch (e) {}
+  }
 
   // Overpass:前回つながったサーバーから順に試す
   async function overpass(body) {
@@ -1029,6 +1119,11 @@ if (!window.maplibregl) {
   window.addEventListener('resize', () => document.documentElement.style.setProperty('--sheet', $('sheet').offsetHeight + 'px'));
   if (NATIVE && AppP) {
     startTracking(); // アプリを開いたらすぐ現在地の追従を始める(優先度①)
+    if (ShareIn) {
+      Promise.resolve(ShareIn.addListener('shared', () => checkShared())).catch(() => {});
+      map.once('idle', () => checkShared());
+      setTimeout(checkShared, 4000);
+    }
     AppP.getInfo().then((i) => { curBuild = parseInt(i.build, 10) || 0; renderUpdate(); checkUpdate(false); }).catch(() => {});
     // 案内も記録もしていない時は、アプリを閉じたら位置情報を止めて電池を節約
     Promise.resolve(AppP.addListener('appStateChange', (st) => {
@@ -1045,7 +1140,7 @@ if (!window.maplibregl) {
       const open = [...document.querySelectorAll('.modal')].find((m) => !m.hidden);
       if (open) { open.hidden = true; return; }
       if (!$('top').hidden) { closeSearch(); return; }
-      if (S.sheet === 'pick') { S.pick = null; setSheet('idle'); return; }
+      if (S.sheet === 'pick') { clearPick(); setSheet('idle'); return; }
       AppP.minimizeApp();
     })).catch(() => {});
   } else {
