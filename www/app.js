@@ -126,6 +126,30 @@ function renderStats() {
 }
 renderStats();
 
+/* 検索・ルートなどの問い合わせ。Android では本体の通信機能を使い、アプリ名を名乗る
+   (Nominatim などは利用規約で「どのアプリからか」が分かることを求めている) */
+const NativeHttp = NATIVE && window.capacitorExports ? window.capacitorExports.CapacitorHttp : null;
+const UA = 'BikeNavi/1.0 (personal bicycle navigation app; https://github.com/' + REPO + ')';
+async function apiJson(url, opt) {
+  opt = opt || {};
+  const headers = Object.assign({ Accept: 'application/json' }, opt.headers || {});
+  if (NativeHttp) {
+    const r = await NativeHttp.request({
+      url: String(url), method: opt.method || 'GET', headers: Object.assign({ 'User-Agent': UA }, headers),
+      data: opt.data, responseType: 'json', connectTimeout: 15000, readTimeout: 30000,
+    });
+    let d = r.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) {} }
+    try { addStat('net', JSON.stringify(d).length); } catch (e) {}
+    if (!(r.status >= 200 && r.status < 300)) throw new Error('HTTP ' + r.status);
+    if (typeof d !== 'object' || d === null) throw new Error('応答の形式が不正');
+    return d;
+  }
+  const res = await netFetch(url, { method: opt.method || 'GET', headers: headers, body: opt.data });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
 /* 通信はすべてここを通して受信量を数える */
 async function netFetch(url, opt) {
   const res = await fetch(url, opt);
@@ -521,13 +545,12 @@ if (!window.maplibregl) {
     busy('検索中…');
     try {
       addStat('api', 1);
-      const res = await netFetch(u); if (!res.ok) throw new Error(res.status);
-      const list = await res.json();
+      const list = await apiJson(u.toString());
       showResults(list.map((it) => ({
         lng: +it.lon, lat: +it.lat, name: it.name || it.display_name.split(',')[0],
         sub: it.display_name.split(',').slice(1, 4).join(',').trim(),
       })), '見つかりませんでした。別の言い方で試してください');
-    } catch (err) { busy('検索できませんでした。通信状況を確認してください'); }
+    } catch (err) { busy('検索できませんでした(' + err.message + ')。通信状況を確認してください'); window.__errs && window.__errs.push('search: ' + err.message); }
   });
 
   // ジャンルで周辺検索(まず半径1km、少なければ3kmに広げる=通信量を抑える)
@@ -539,9 +562,7 @@ if (!window.maplibregl) {
       for (const r of [1000, 3000]) {
         const body = '[out:json][timeout:20];(' + parts.map((p) => p + '(around:' + r + ',' + o[1].toFixed(5) + ',' + o[0].toFixed(5) + ');').join('') + ');out tags center;';
         addStat('api', 1);
-        const res = await netFetch(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: body }) });
-        if (!res.ok) throw new Error(res.status);
-        const j = await res.json();
+        const j = await apiJson(OVERPASS, { method: 'POST', data: 'data=' + encodeURIComponent(body), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
         const seen = new Set();
         items = (j.elements || []).map((el) => {
           const tg = el.tags || {}, lat = el.lat != null ? el.lat : el.center && el.center.lat, lng = el.lon != null ? el.lon : el.center && el.center.lon;
@@ -553,7 +574,7 @@ if (!window.maplibregl) {
         if (items.length >= 5) break;
       }
       showResults(items, '半径3km以内に見つかりませんでした');
-    } catch (err) { busy('検索できませんでした(混雑している場合があります。少し待って再度お試しください)'); }
+    } catch (err) { busy('検索できませんでした(' + err.message + ')。混雑している場合は少し待って再度お試しください'); window.__errs && window.__errs.push('genre: ' + err.message); }
   }
   map.on('click', () => { $('results').hidden = true; });
 
@@ -576,9 +597,7 @@ if (!window.maplibregl) {
     const url = OSRM + from[0].toFixed(6) + ',' + from[1].toFixed(6) + ';' + to[0].toFixed(6) + ',' + to[1].toFixed(6) +
       '?overview=full&geometries=polyline&steps=true&alternatives=false';
     addStat('api', 1);
-    const res = await netFetch(url);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const j = await res.json();
+    const j = await apiJson(url);
     if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error(j.code || 'NoRoute');
     const r = j.routes[0];
     return {
@@ -932,9 +951,7 @@ if (!window.maplibregl) {
     if (!manual && Date.now() - ls.get('updChk', 0) < 6 * 3600000) { renderUpdate(); return; }
     ls.set('updChk', Date.now());
     try {
-      const r = await netFetch('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
+      const j = await apiJson('https://api.github.com/repos/' + REPO + '/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
       const n = parseInt(String(j.tag_name || '').replace(/\D/g, ''), 10) || 0;
       const apk = (j.assets || []).find((a) => /\.apk$/i.test(a.name));
       S.update = n > curBuild && apk ? { n: n, url: apk.browser_download_url } : null;
