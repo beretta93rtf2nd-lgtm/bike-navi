@@ -41,8 +41,16 @@
 
   const PREF = /(北海道|東京都|京都府|大阪府|.{2,3}県)/;
 
+  // 全角の数字・記号を半角に(住所検索が見つけやすいように)
+  function normalize(s) {
+    return String(s)
+      .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xFEE0))
+      .replace(/[−‐‑–—―－ｰ]/g, '-')
+      .replace(/(\d)ー(?=\d)/g, '$1-')
+      .replace(/\u3000/g, ' ');
+  }
   function cleanAddress(s) {
-    return String(s).replace(/^日本[、,]\s*/, '').replace(/〒?\s*\d{3}-?\d{4}\s*/, '').trim();
+    return normalize(s).replace(/^日本[、,]\s*/, '').replace(/〒?\s*\d{3}-?\d{4}\s*/, '').replace(/\s+/g, ' ').trim();
   }
 
   // 文章の中から住所らしい部分を探す
@@ -50,7 +58,7 @@
     const parts = String(text || '').split(/\r?\n|,\s*|、(?=〒|日本)/).map((x) => x.trim()).filter(Boolean);
     for (const p of parts) {
       if (/^https?:|^geo:/.test(p)) continue;
-      if (/〒\s*\d{3}-?\d{4}/.test(p) || (PREF.test(p) && /[市区町村郡]/.test(p))) {
+      if (/〒\s*[\d０-９]{3}[-−ー－]?[\d０-９]{4}/.test(p) || (PREF.test(p) && /[市区町村郡]/.test(p))) {
         const a = cleanAddress(p);
         if (a.length >= 4) return a;
       }
@@ -77,6 +85,9 @@
     if (!m) return { name: '', address: '' };
     const t = safeDecode(m[1]).trim();
     const parts = t.split(/,\s*/);
+    // 先頭が住所の形(〒 や 都道府県+市区町村)なら、全体を住所として扱う
+    const whole = addressFrom(t.replace(/,\s*/g, ' '));
+    if (whole && (/^〒/.test(t) || PREF.test(parts[0]) && /[市区町村郡]/.test(parts[0]))) return { name: '', address: whole };
     return { name: parts[0] || '', address: addressFrom(parts.slice(1).join(', ')) };
   }
 
@@ -85,8 +96,9 @@
     const h = String(html || '');
     const pats = [
       /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,                                        // 場所そのものの座標
-      /markers=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/,                               // 地図画像のピン
-      /center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/,                                // 地図画像の中心
+      /markers(?:=|%3D|\\u003d)(-?\d+\.\d+)(?:%2C|%252C|,)(-?\d+\.\d+)/i,         // 地図画像のピン
+      /center(?:=|%3D|\\u003d)(-?\d+\.\d+)(?:%2C|%252C|,)(-?\d+\.\d+)/i,          // 地図画像の中心
+      /\[null,null,(-?\d{1,2}\.\d{4,}),(-?\d{1,3}\.\d{4,})\]/,                   // 埋め込みデータ [null,null,緯度,経度]
       /\/@(-?\d+\.\d+),(-?\d+\.\d+),\d/,                                      // URL 形式
     ];
     for (const re of pats) { const m = h.match(re); if (m) { const c = num(m[1], m[2]); if (c) return c; } }
@@ -114,5 +126,5 @@
     };
   }
 
-  root.ShareCore = { extractUrl, coordsFromUrl, queryFromUrl, addressFrom, nameFrom, placeFromUrl, coordsFromHtml, titleFromHtml, parse };
+  root.ShareCore = { normalize, extractUrl, coordsFromUrl, queryFromUrl, addressFrom, nameFrom, placeFromUrl, coordsFromHtml, titleFromHtml, parse };
 })(typeof window !== 'undefined' ? window : globalThis);

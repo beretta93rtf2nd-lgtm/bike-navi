@@ -645,12 +645,18 @@ if (!window.maplibregl) {
         fin = await resolveFinalUrl(info.url);
         c = SC.coordsFromUrl(fin);
         absorb(fin);
+        if (!c && info.address) { // 住所が分かれば先に住所検索(ページを読むより通信が少ない)
+          try {
+            c = await geocodeAddress(info.address);
+            if (c) { how = '住所から位置を求めました(数十m程度ずれることがあります)'; if (info.name === '共有された場所') info.name = info.address; }
+          } catch (e) { window.__errs && window.__errs.push('gsi: ' + e.message); }
+        }
         if (!c) { // URL に座標が無い:ページの中身から探す
           const pg = await fetchPage(fin);
           if (pg.url) { fin = pg.url; if (!c) c = SC.coordsFromUrl(fin); absorb(fin); }
           if (!c) c = SC.coordsFromHtml(pg.html);
           if (info.name === '共有された場所') info.name = SC.titleFromHtml(pg.html) || info.name;
-          if (c) how = '共有リンクのページから位置を読み取りました。ピンの位置を確かめてください';
+          if (c && !how) how = '共有リンクのページから位置を読み取りました。ピンの位置を確かめてください';
         }
       }
       if (!c && info.address) { c = await geocodeAddress(info.address); if (c) how = '住所から位置を求めました(数十m程度ずれることがあります)'; }

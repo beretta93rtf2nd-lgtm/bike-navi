@@ -32,3 +32,11 @@ assert.deepStrictEqual(S.coordsFromHtml('window.APP_INITIALIZATION_STATE=[[[3297
 assert.strictEqual(S.coordsFromHtml('<html>nothing</html>'), null);
 assert.strictEqual(S.titleFromHtml('<meta content="麺屋 一番 · 〒544-0001 大阪府..." property="og:title">'), '麺屋 一番');
 console.log('OK share-page');
+// 9) 実機で届いた形:/maps/place/〒544-0005 大阪府…中川２丁目８−１４/(全角数字・全角マイナス)
+const real = 'https://www.google.com/maps/place/%E3%80%92544-0005+%E5%A4%A7%E9%98%AA%E5%BA%9C%E5%A4%A7%E9%98%AA%E5%B8%82%E7%94%9F%E9%87%8E%E5%8C%BA%E4%B8%AD%E5%B7%9D%EF%BC%92%E4%B8%81%E7%9B%AE%EF%BC%98%E2%88%92%EF%BC%91%EF%BC%94/data=!4m2!3m1!1s0x6000:0x1';
+assert.deepStrictEqual(S.placeFromUrl(real), { name: '', address: '大阪府大阪市生野区中川2丁目8-14' });
+assert.strictEqual(S.normalize('中川２丁目８−１４'), '中川2丁目8-14');
+// 10) 表記ゆれのある埋め込み座標
+assert.deepStrictEqual(S.coordsFromHtml('center%3D34.6612%252C135.5321'), { lat: 34.6612, lng: 135.5321 });
+assert.deepStrictEqual(S.coordsFromHtml('foo [null,null,34.661234,135.532145] bar'), { lat: 34.661234, lng: 135.532145 });
+console.log('OK share-real');
