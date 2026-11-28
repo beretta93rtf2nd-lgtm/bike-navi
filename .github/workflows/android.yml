@@ -36,6 +36,7 @@ jobs:
         run: |
           node tests/core.test.js
           node tests/record.test.js
+          node tests/structure.test.js
 
       - name: Copy web files into the Android project
         run: npx cap sync android

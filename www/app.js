@@ -4,7 +4,10 @@
 /* Android ネイティブ機能(ブラウザで開いた場合は従来の Web 機能で動く) */
 const CAP = window.Capacitor;
 const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
-const plug = (n) => (NATIVE ? CAP.registerPlugin(n) : null);
+const plug = (n) => {
+  if (!NATIVE) return null;
+  try { return CAP.registerPlugin(n); } catch (e) { window.__showErr && __showErr('プラグイン ' + n + ' を読めません:' + e.message); return null; }
+};
 const BG = plug('BackgroundGeolocation');
 const TTS = plug('TextToSpeech');
 const Awake = plug('KeepAwake');
@@ -132,9 +135,10 @@ async function netFetch(url, opt) {
 
 /* 地図データの端末内キャッシュ(一度取得したら再利用して通信しない) */
 let cachePromise = null;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 function openCache() {
   if (!('caches' in window)) return Promise.resolve(null);
-  if (!cachePromise) cachePromise = caches.open(MAP_CACHE).catch(() => null);
+  if (!cachePromise) cachePromise = withTimeout(caches.open(MAP_CACHE).catch(() => null), 3000);
   return cachePromise;
 }
 let puts = 0;
@@ -146,7 +150,7 @@ async function trimCache(c) {
 async function cachedGet(url) {
   const c = await openCache();
   if (c) {
-    const hit = await c.match(url);
+    const hit = await withTimeout(c.match(url).catch(() => null), 3000);
     if (hit) { addStat('hits', 1); return hit.arrayBuffer(); }
   }
   const res = await fetch(url);
@@ -160,7 +164,7 @@ async function cachedGet(url) {
 async function metaGet(url) {
   const c = await openCache();
   const ts = ls.get('meta:' + url, 0);
-  const hit = c ? await c.match(url) : null;
+  const hit = c ? await withTimeout(c.match(url).catch(() => null), 3000) : null;
   if (hit && Date.now() - ts < 86400000) { addStat('hits', 1); return hit.json(); }
   try {
     const res = await fetch(url); if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -236,14 +240,24 @@ if (!window.maplibregl) {
     return st;
   }
   const view = ls.get('view', { c: [139.7671, 35.6812], z: 15 });
-  const map = new maplibregl.Map({
+  let map;
+  try { map = new maplibregl.Map({
     container: 'map', style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8ecef' } }] }, center: view.c, zoom: view.z,
     maxPitch: 0, attributionControl: { compact: true },
     localIdeographFontFamily: '"Hiragino Sans","Noto Sans JP",sans-serif', // 日本語の文字データを通信しない
     fadeDuration: 0,
-  });
+  }); } catch (e) {
+    $('fatal').hidden = false;
+    $('fatal').querySelector('p:last-child').textContent = '地図の表示機能を開始できませんでした(' + e.message + ')。アプリを開き直しても直らない場合はお知らせください。';
+    throw e;
+  }
   if (map.touchPitch) map.touchPitch.disable();
-  map.on('error', () => {});
+  let mapErrShown = 0;
+  map.on('error', (e) => {
+    const m = (e && e.error && e.error.message) || 'unknown';
+    window.__errs && window.__errs.push('map: ' + m.slice(0, 200));
+    if (!mapErrShown++ && !/AbortError|aborted/i.test(m)) toast('地図の読み込みで問題が発生:' + m.slice(0, 80), 5000);
+  });
 
   const meEl = document.createElement('div');
   meEl.className = 'me';
@@ -262,7 +276,11 @@ if (!window.maplibregl) {
     return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] } };
   }
 
-  buildStyle().then((st) => map.setStyle(st, { diff: false })).catch(() => { $('fatal').hidden = false; });
+  buildStyle().then((st) => map.setStyle(st, { diff: false })).catch((e) => {
+    window.__errs && window.__errs.push('style: ' + e.message);
+    toast('地図の保存機能を使わずに表示します(' + e.message + ')', 4000);
+    map.setStyle(STYLE, { diff: false });
+  });
   let layersReady = false;
   map.on('style.load', () => {
     if (!map.getStyle().sources || !Object.keys(map.getStyle().sources).length) return; // 仮の背景だけの時
@@ -332,7 +350,7 @@ if (!window.maplibregl) {
   };
 
   async function startTracking() {
-    if (NATIVE) {
+    if (NATIVE && BG) {
       if (S.watchId != null || S.starting) return;
       S.starting = true;
       try {
@@ -369,7 +387,7 @@ if (!window.maplibregl) {
   }
   function stopTracking() {
     if (S.watchId == null) return;
-    if (NATIVE) BG.removeWatcher({ id: S.watchId }).catch(() => {});
+    if (NATIVE && BG) BG.removeWatcher({ id: S.watchId }).catch(() => {});
     else navigator.geolocation.clearWatch(S.watchId);
     S.watchId = null; S.tracking = false; renderLocate(); renderMeter();
   }
@@ -859,6 +877,8 @@ if (!window.maplibregl) {
   }
   $('dataChip').onclick = () => {
     renderStats(); renderToggles();
+    const d = $('diag');
+    if (d) d.textContent = (window.__errs && window.__errs.length) ? window.__errs.slice(-8).join('\n') : 'エラーはありません';
     if (!S.route) $('preInfo').textContent = '先にルートを決めると、その周辺の地図を保存できます。';
     else { const n = routeTiles().length; $('preInfo').textContent = 'ルート周辺の地図:約' + n + '枚(目安 ' + fmtBytes(n * 30 * 1024) + ')。Wi-Fi接続中に保存すると、走行中の通信を減らせます。'; }
     $('mdSet').hidden = false;
@@ -943,11 +963,11 @@ if (!window.maplibregl) {
   /* ---------- 起動 ---------- */
   renderLocate(); renderToggles(); renderMeter(); setSheet('idle');
   window.addEventListener('resize', () => document.documentElement.style.setProperty('--sheet', $('sheet').offsetHeight + 'px'));
-  if (NATIVE) {
+  if (NATIVE && AppP) {
     startTracking(); // アプリを開いたらすぐ現在地の追従を始める(優先度①)
     AppP.getInfo().then((i) => { curBuild = parseInt(i.build, 10) || 0; renderUpdate(); checkUpdate(false); }).catch(() => {});
     // 案内も記録もしていない時は、アプリを閉じたら位置情報を止めて電池を節約
-    AppP.addListener('appStateChange', (st) => {
+    Promise.resolve(AppP.addListener('appStateChange', (st) => {
       if (!st.isActive) {
         saveDraft();
         if (!S.nav && rec.state === 'idle' && S.tracking) { S.resumeTracking = true; stopTracking(); }
@@ -955,16 +975,17 @@ if (!window.maplibregl) {
         if (S.resumeTracking) { S.resumeTracking = false; startTracking(); }
         applyAwake(); checkUpdate(false);
       }
-    });
+    })).catch(() => {});
     // Android の戻るボタン:開いている画面を順に閉じ、最後はアプリを背面へ
-    AppP.addListener('backButton', () => {
+    Promise.resolve(AppP.addListener('backButton', () => {
       const open = [...document.querySelectorAll('.modal')].find((m) => !m.hidden);
       if (open) { open.hidden = true; return; }
       if (!$('top').hidden) { closeSearch(); return; }
       if (S.sheet === 'pick') { S.pick = null; setSheet('idle'); return; }
       AppP.minimizeApp();
-    });
+    })).catch(() => {});
   } else {
+    if (NATIVE) startTracking();
     try {
       navigator.permissions.query({ name: 'geolocation' }).then((p) => { if (p.state === 'granted') startTracking(); }).catch(() => {});
     } catch (e) {}

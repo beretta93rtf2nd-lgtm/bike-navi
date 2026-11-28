@@ -217,6 +217,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
       <button id="btnPre" class="pri">ルート周辺の地図を保存</button>
       <button id="btnClear">保存した地図を削除</button>
     </div>
+    <h3>診断情報</h3>
+    <pre id="diag" style="white-space:pre-wrap;font-size:12px;background:var(--line);border-radius:10px;padding:8px;margin:0 0 10px;max-height:160px;overflow:auto">エラーはありません</pre>
     <div class="row" style="margin-top:8px"><button data-close>閉じる</button></div>
   </div>
 </div>
@@ -232,6 +234,18 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffb020;outline-offse
 <div id="toast" hidden></div>
 <div id="fatal" hidden><div><p style="font-size:20px;font-weight:800">地図を読み込めませんでした</p><p>初回はネットワーク接続が必要です。接続してからアプリを開き直してください。</p></div></div>
 
+<script>
+/* 起動時のエラーを画面に出す(原因を追えるように) */
+window.__errs = [];
+function __showErr(m) {
+  window.__errs.push(String(m).slice(0, 300));
+  var t = document.getElementById('toast');
+  if (t) { t.textContent = 'エラー:' + String(m).slice(0, 140); t.hidden = false; clearTimeout(window.__et); window.__et = setTimeout(function () { t.hidden = true; }, 8000); }
+}
+window.addEventListener('error', function (e) { __showErr((e.message || e.type) + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+window.addEventListener('unhandledrejection', function (e) { var r = e.reason; var m = r && (r.message || r.code) || String(r); if (!/cancel|not implemented on web/i.test(m)) __showErr(m); });
+</script>
+<script src="lib/capacitor.js"></script>
 <script src="lib/maplibre-gl.js"></script>
 <script src="nav-core.js"></script>
 <script src="record-core.js"></script>
