@@ -30,7 +30,7 @@
 | `tests/` | ロジックのテスト(ビルド時に自動実行) |
 | `.github/workflows/android.yml` | APK の自動作成 |
 
-外部サービス(無料・キー不要):OpenFreeMap(地図)、FOSSGIS OSRM(自転車ルート)、Nominatim(名前検索)、Overpass API(ジャンル検索)。地図データ © OpenStreetMap contributors。
+外部サービス(無料・キー不要):OpenFreeMap(地図)、FOSSGIS OSRM(自転車ルート)、Nominatim(名前検索)、Overpass API(ジャンル検索。overpass-api.de → overpass.private.coffee → overpass.osm.jp の順に試し、全部つながらない時は Nominatim で予備検索)。地図データ © OpenStreetMap contributors。
 
 ## 署名鍵について
 

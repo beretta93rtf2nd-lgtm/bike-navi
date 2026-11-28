@@ -28,7 +28,12 @@ const ls = {
 
 const OSRM = 'https://routing.openstreetmap.de/routed-bike/route/v1/bike/';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+// ジャンル検索のサーバー(公開サーバーは混雑・停止があるため、順番に試す)
+const OVERPASS_URLS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.osm.jp/api/interpreter',
+];
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const MAP_CACHE = 'bikenav-map-v1';
 const MAX_MAP_ENTRIES = 8000;
@@ -43,23 +48,23 @@ function food(cu, nm) {
   return q;
 }
 const GENRES = [
-  { label: 'コンビニ', q: ['nwr["shop"="convenience"]'] },
+  { label: 'コンビニ', q: ['nwr["shop"="convenience"]'], nq: 'convenience store' },
   { label: '飲食店', sub: [
-    { label: 'すべて', q: [FOOD_ANY] },
-    { label: 'ラーメン', q: food('ramen', 'ラーメン|らーめん|拉麺|中華そば') },
-    { label: 'カレー', q: food('curry|indian|nepalese', 'カレー|curry') },
-    { label: '中華', q: food('chinese|dumpling', '中華|餃子') },
-    { label: '和食', q: food('japanese|sushi|soba|udon|tempura|tonkatsu|teishoku|donburi|okonomiyaki|unagi|kaiseki', '食堂|定食|和食|とんかつ|天ぷら|丼') },
-    { label: 'そば・うどん', q: food('soba|udon', 'そば|蕎麦|うどん') },
-    { label: '寿司', q: food('sushi', '寿司|鮨|すし') },
-    { label: '焼肉', q: food('yakiniku|barbecue|korean_barbecue', '焼肉|焼き肉') },
-    { label: '洋食', q: food('western|italian|pizza|french|steak_house|pasta|yoshoku', '洋食|イタリア|パスタ|ピザ|ステーキ|ハンバーグ') },
-    { label: 'ファストフード', q: ['nwr["amenity"="fast_food"]'] },
+    { label: 'すべて', q: [FOOD_ANY], nq: 'restaurant' },
+    { label: 'ラーメン', q: food('ramen', 'ラーメン|らーめん|拉麺|中華そば'), nq: 'ラーメン' },
+    { label: 'カレー', q: food('curry|indian|nepalese', 'カレー|curry'), nq: 'カレー' },
+    { label: '中華', q: food('chinese|dumpling', '中華|餃子'), nq: '中華' },
+    { label: '和食', q: food('japanese|sushi|soba|udon|tempura|tonkatsu|teishoku|donburi|okonomiyaki|unagi|kaiseki', '食堂|定食|和食|とんかつ|天ぷら|丼'), nq: '食堂' },
+    { label: 'そば・うどん', q: food('soba|udon', 'そば|蕎麦|うどん'), nq: 'そば' },
+    { label: '寿司', q: food('sushi', '寿司|鮨|すし'), nq: '寿司' },
+    { label: '焼肉', q: food('yakiniku|barbecue|korean_barbecue', '焼肉|焼き肉'), nq: '焼肉' },
+    { label: '洋食', q: food('western|italian|pizza|french|steak_house|pasta|yoshoku', '洋食|イタリア|パスタ|ピザ|ステーキ|ハンバーグ'), nq: '洋食' },
+    { label: 'ファストフード', q: ['nwr["amenity"="fast_food"]'], nq: 'fast food' },
   ] },
-  { label: 'トイレ', q: ['nwr["amenity"="toilets"]'] },
-  { label: '駐輪場', q: ['nwr["amenity"="bicycle_parking"]'] },
-  { label: '自転車店', q: ['nwr["shop"="bicycle"]'] },
-  { label: '駅', q: ['nwr["railway"="station"]'] },
+  { label: 'トイレ', q: ['nwr["amenity"="toilets"]'], nq: 'toilets' },
+  { label: '駐輪場', q: ['nwr["amenity"="bicycle_parking"]'], nq: 'bicycle parking' },
+  { label: '自転車店', q: ['nwr["shop"="bicycle"]'], nq: 'bicycle shop' },
+  { label: '駅', q: ['nwr["railway"="station"]'], nq: 'railway station' },
 ];
 
 const S = {
@@ -136,7 +141,7 @@ async function apiJson(url, opt) {
   if (NativeHttp) {
     const r = await NativeHttp.request({
       url: String(url), method: opt.method || 'GET', headers: Object.assign({ 'User-Agent': UA }, headers),
-      data: opt.data, responseType: 'json', connectTimeout: 15000, readTimeout: 30000,
+      data: opt.data, responseType: 'json', connectTimeout: opt.connectTimeout || 15000, readTimeout: opt.readTimeout || 30000,
     });
     let d = r.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) {} }
@@ -500,21 +505,22 @@ if (!window.maplibregl) {
     const g = $('genres'); g.textContent = '';
     GENRES.forEach((gen) => g.appendChild(chip(gen.label, activeGenre === gen, () => {
       activeGenre = gen; renderGenres();
-      if (gen.sub) { renderSub(gen); } else { $('subgenres').hidden = true; genreSearch(gen.label, gen.q); }
+      if (gen.sub) { renderSub(gen); } else { $('subgenres').hidden = true; genreSearch(gen.label, gen.q, gen.nq); }
     })));
   }
   let activeSub = null;
   function renderSub(gen) {
     const s = $('subgenres'); s.hidden = false; s.textContent = '';
     gen.sub.forEach((sub) => s.appendChild(chip(sub.label, activeSub === sub, () => {
-      activeSub = sub; renderSub(gen); genreSearch(sub.label === 'すべて' ? '飲食店' : sub.label, sub.q);
+      activeSub = sub; renderSub(gen); genreSearch(sub.label === 'すべて' ? '飲食店' : sub.label, sub.q, sub.nq);
     })));
   }
 
   function origin() { return S.pos || [map.getCenter().lng, map.getCenter().lat]; }
 
-  function showResults(items, emptyMsg) {
+  function showResults(items, emptyMsg, note) {
     const box = $('results'); box.hidden = false; box.textContent = '';
+    if (note) { const n = document.createElement('div'); n.className = 'msg'; n.style.fontSize = '13px'; n.textContent = note; box.appendChild(n); }
     if (!items.length) { const d = document.createElement('div'); d.className = 'msg'; d.textContent = emptyMsg; box.appendChild(d); return; }
     const o = origin();
     items.forEach((it) => { it.d = C.dist(o, [it.lng, it.lat]); });
@@ -553,8 +559,39 @@ if (!window.maplibregl) {
     } catch (err) { busy('検索できませんでした(' + err.message + ')。通信状況を確認してください'); window.__errs && window.__errs.push('search: ' + err.message); }
   });
 
+  // Overpass:前回つながったサーバーから順に試す
+  async function overpass(body) {
+    if (Date.now() < ls.get('ovpDownUntil', 0)) throw new Error('ジャンル検索のサーバーが停止中');
+    const start = ls.get('ovpIdx', 0) % OVERPASS_URLS.length;
+    const errs = [];
+    for (let k = 0; k < OVERPASS_URLS.length; k++) {
+      const i = (start + k) % OVERPASS_URLS.length, url = OVERPASS_URLS[i];
+      try {
+        const j = await apiJson(url, { method: 'POST', data: 'data=' + encodeURIComponent(body), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, connectTimeout: 8000, readTimeout: 25000 });
+        if (!j || !Array.isArray(j.elements)) throw new Error('応答の形式が不正');
+        ls.set('ovpIdx', i);
+        return j;
+      } catch (e) {
+        errs.push(new URL(url).hostname + ': ' + String(e.message).slice(0, 60));
+        if (k + 1 < OVERPASS_URLS.length) busy('別のサーバーで検索しています…(' + (k + 2) + '/' + OVERPASS_URLS.length + ')');
+      }
+    }
+    ls.set('ovpDownUntil', Date.now() + 5 * 60000); // 全滅なら5分間は予備の方法をすぐ使う
+    window.__errs && window.__errs.push('overpass: ' + errs.join(' / '));
+    throw new Error('ジャンル検索のサーバーにつながりません');
+  }
+  // 予備:Nominatim で周辺(約3km四方)を検索
+  async function genreFallback(label, nq, o) {
+    const u = new URL(NOMINATIM);
+    u.search = new URLSearchParams({ q: nq, format: 'jsonv2', limit: '40', countrycodes: 'jp', 'accept-language': 'ja', bounded: '1',
+      viewbox: [o[0] - 0.035, o[1] + 0.028, o[0] + 0.035, o[1] - 0.028].join(',') });
+    addStat('api', 1);
+    const list = await apiJson(u.toString());
+    return list.map((it) => ({ lng: +it.lon, lat: +it.lat, name: it.name || it.display_name.split(',')[0], sub: label + ' ・ ' + it.display_name.split(',').slice(1, 3).join(',').trim() }));
+  }
+
   // ジャンルで周辺検索(まず半径1km、少なければ3kmに広げる=通信量を抑える)
-  async function genreSearch(label, parts) {
+  async function genreSearch(label, parts, nq) {
     const o = origin();
     busy(label + 'を周辺で検索中…');
     try {
@@ -562,7 +599,7 @@ if (!window.maplibregl) {
       for (const r of [1000, 3000]) {
         const body = '[out:json][timeout:20];(' + parts.map((p) => p + '(around:' + r + ',' + o[1].toFixed(5) + ',' + o[0].toFixed(5) + ');').join('') + ');out tags center;';
         addStat('api', 1);
-        const j = await apiJson(OVERPASS, { method: 'POST', data: 'data=' + encodeURIComponent(body), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        const j = await overpass(body);
         const seen = new Set();
         items = (j.elements || []).map((el) => {
           const tg = el.tags || {}, lat = el.lat != null ? el.lat : el.center && el.center.lat, lng = el.lon != null ? el.lon : el.center && el.center.lon;
@@ -574,7 +611,17 @@ if (!window.maplibregl) {
         if (items.length >= 5) break;
       }
       showResults(items, '半径3km以内に見つかりませんでした');
-    } catch (err) { busy('検索できませんでした(' + err.message + ')。混雑している場合は少し待って再度お試しください'); window.__errs && window.__errs.push('genre: ' + err.message); }
+    } catch (err) {
+      if (nq) {
+        try {
+          busy('ジャンル検索のサーバーが混雑しているため、予備の方法で検索しています…');
+          const items = await genreFallback(label, nq, o);
+          showResults(items, '周辺に見つかりませんでした', '※ジャンル検索のサーバーが混雑中のため、予備の方法で検索しました(件数が少ないことがあります)');
+          return;
+        } catch (e2) { window.__errs && window.__errs.push('genre-fallback: ' + e2.message); }
+      }
+      busy('検索できませんでした(' + err.message + ')。少し待って再度お試しください');
+    }
   }
   map.on('click', () => { $('results').hidden = true; });
 
