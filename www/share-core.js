@@ -71,6 +71,38 @@
     return '';
   }
 
+  // 転送先 URL の /maps/place/店名/ から店名(「店名, 住所」の形もある)
+  function placeFromUrl(url) {
+    const m = String(url || '').match(/\/maps\/place\/([^/@?#]+)/);
+    if (!m) return { name: '', address: '' };
+    const t = safeDecode(m[1]).trim();
+    const parts = t.split(/,\s*/);
+    return { name: parts[0] || '', address: addressFrom(parts.slice(1).join(', ')) };
+  }
+
+  // Google マップの店舗ページ(HTML)に埋め込まれた座標を探す
+  function coordsFromHtml(html) {
+    const h = String(html || '');
+    const pats = [
+      /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,                                        // 場所そのものの座標
+      /markers=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/,                               // 地図画像のピン
+      /center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/,                                // 地図画像の中心
+      /\/@(-?\d+\.\d+),(-?\d+\.\d+),\d/,                                      // URL 形式
+    ];
+    for (const re of pats) { const m = h.match(re); if (m) { const c = num(m[1], m[2]); if (c) return c; } }
+    // 初期表示位置 [[[距離, 経度, 緯度]
+    const v = h.match(/\[\[\[\d+(?:\.\d+)?,(-?\d+\.\d+),(-?\d+\.\d+)\]/);
+    if (v) { const c = num(v[2], v[1]); if (c) return c; }
+    return null;
+  }
+
+  function titleFromHtml(html) {
+    const m = String(html || '').match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/) || String(html || '').match(/<meta[^>]+content="([^"]+)"[^>]+property="og:title"/);
+    if (!m) return '';
+    const t = m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+    return t.split(/\s*[·・]\s*/)[0].trim();
+  }
+
   function parse(text, subject) {
     const url = extractUrl(text);
     const q = queryFromUrl(url);
@@ -82,5 +114,5 @@
     };
   }
 
-  root.ShareCore = { extractUrl, coordsFromUrl, queryFromUrl, addressFrom, nameFrom, parse };
+  root.ShareCore = { extractUrl, coordsFromUrl, queryFromUrl, addressFrom, nameFrom, placeFromUrl, coordsFromHtml, titleFromHtml, parse };
 })(typeof window !== 'undefined' ? window : globalThis);

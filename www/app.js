@@ -598,12 +598,22 @@ if (!window.maplibregl) {
   }
 
   /* ---------- 共有された場所を行き先にする ---------- */
+  const BROWSER_UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+  // 短縮リンクの転送先 URL(HEAD なのでページ本体は読まない=通信が少ない)
   async function resolveFinalUrl(url) {
     if (!NativeHttp) return url;
     try {
-      const r = await NativeHttp.request({ url: url, method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) BikeNavi/1.0' }, connectTimeout: 8000, readTimeout: 10000 });
+      const r = await NativeHttp.request({ url: url, method: 'HEAD', headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'ja' }, connectTimeout: 8000, readTimeout: 10000 });
       return (r && r.url) ? String(r.url) : url;
-    } catch (e) { return url; }
+    } catch (e) { window.__errs && window.__errs.push('share-head: ' + e.message); return url; }
+  }
+  // 転送先ページの中身(座標が URL に無い時だけ、1回読む)
+  async function fetchPage(url) {
+    if (!NativeHttp) return { url: url, html: '' };
+    const r = await NativeHttp.request({ url: url, method: 'GET', responseType: 'text', headers: { 'User-Agent': BROWSER_UA, 'Accept-Language': 'ja' }, connectTimeout: 8000, readTimeout: 15000 });
+    const html = typeof r.data === 'string' ? r.data : '';
+    addStat('net', html.length);
+    return { url: r.url ? String(r.url) : url, html: html };
   }
   async function geocodeAddress(addr) { // 国土地理院の住所検索(日本の住所に強い)
     addStat('api', 1);
@@ -623,21 +633,33 @@ if (!window.maplibregl) {
     if (S.nav) { toast('案内中は行き先を変えられません。案内を終了してから、もう一度共有してください', 5000); return; }
     closeSearch();
     const info = SC.parse(text, subject);
-    let c = info.coords, how = '';
+    let c = info.coords, how = '', fin = '';
     toast('共有された場所を読み取っています…', 3000);
+    const absorb = (url) => { // 転送先 URL から店名・住所を補う
+      const q = SC.queryFromUrl(url), pl = SC.placeFromUrl(url);
+      if (!info.address) info.address = (q && SC.addressFrom(q)) || pl.address;
+      if (info.name === '共有された場所') info.name = pl.name || (q ? q.split(/,\s*/)[0] : '') || info.name;
+    };
     try {
       if (!c && info.url && /^https?:/.test(info.url)) {
-        const fin = await resolveFinalUrl(info.url);
+        fin = await resolveFinalUrl(info.url);
         c = SC.coordsFromUrl(fin);
-        const q = SC.queryFromUrl(fin);
-        if (!info.address && q) info.address = SC.addressFrom(q);
-        if (info.name === '共有された場所' && q) info.name = q.split(/,\s*/)[0];
+        absorb(fin);
+        if (!c) { // URL に座標が無い:ページの中身から探す
+          const pg = await fetchPage(fin);
+          if (pg.url) { fin = pg.url; if (!c) c = SC.coordsFromUrl(fin); absorb(fin); }
+          if (!c) c = SC.coordsFromHtml(pg.html);
+          if (info.name === '共有された場所') info.name = SC.titleFromHtml(pg.html) || info.name;
+          if (c) how = '共有リンクのページから位置を読み取りました。ピンの位置を確かめてください';
+        }
       }
       if (!c && info.address) { c = await geocodeAddress(info.address); if (c) how = '住所から位置を求めました(数十m程度ずれることがあります)'; }
       if (!c && info.name && info.name !== '共有された場所') { c = await searchNameNear(info.name); if (c) how = '店名から位置を求めました。地図で場所を確かめてください'; }
     } catch (e) { window.__errs && window.__errs.push('share: ' + e.message); }
     if (!c) {
-      dialog('場所を読み取れませんでした', '共有された内容から位置が分かりませんでした。お手数ですが、地図を長押しして行き先を決めてください。\n\n受け取った内容:' + String(text).slice(0, 160), [['閉じる', '', null]]);
+      window.__errs && window.__errs.push('share-fail: ' + String(text).slice(0, 80) + ' -> ' + String(fin).slice(0, 160));
+      dialog('場所を読み取れませんでした', '共有された内容から位置が分かりませんでした。お手数ですが、地図を長押しして行き先を決めてください。\n\n受け取った内容:' + String(text).slice(0, 160) +
+        (fin && fin !== info.url ? '\n転送先:' + String(fin).slice(0, 200) : '') + (info.name !== '共有された場所' ? '\n店名:' + info.name : ''), [['閉じる', '', null]]);
       return;
     }
     S.follow = false; renderLocate();

@@ -20,3 +20,15 @@ assert.strictEqual(S.addressFrom('Ramen\n日本、〒530-0001 大阪府大阪市
 // 6) 座標 0,0 や不正値は無視
 assert.strictEqual(S.coordsFromUrl('https://x/?q=0.0,0.0'), null);
 console.log('OK share');
+// 7) 新しい形式:座標の無い /maps/place/店名/data=...
+const fin2 = 'https://www.google.com/maps/place/%E3%82%BB%E3%83%96%E3%83%B3-%E3%82%A4%E3%83%AC%E3%83%96%E3%83%B3+%E7%94%9F%E9%87%8E%E5%BA%97/data=!4m2!3m1!1s0x6000e0:0x1?utm_source=mstt_1&entry=gps';
+assert.strictEqual(S.coordsFromUrl(fin2), null);
+assert.strictEqual(S.placeFromUrl(fin2).name, 'セブン-イレブン 生野店');
+assert.deepStrictEqual(S.placeFromUrl('https://www.google.com/maps/place/%E9%BA%BA%E5%B1%8B,+%E5%A4%A7%E9%98%AA%E5%BA%9C%E5%A4%A7%E9%98%AA%E5%B8%82%E7%94%9F%E9%87%8E%E5%8C%BA1-2/'), { name: '麺屋', address: '大阪府大阪市生野区1-2' });
+// 8) ページの中身から座標と店名
+assert.deepStrictEqual(S.coordsFromHtml('<meta content="https://maps.google.com/maps/api/staticmap?center=34.6612%2C135.5321&amp;zoom=17" itemprop="image">'), { lat: 34.6612, lng: 135.5321 });
+assert.deepStrictEqual(S.coordsFromHtml('x markers=34.66%2C135.53&y'), { lat: 34.66, lng: 135.53 });
+assert.deepStrictEqual(S.coordsFromHtml('window.APP_INITIALIZATION_STATE=[[[3297.1,135.5321,34.6612],[0,0,0]'), { lat: 34.6612, lng: 135.5321 });
+assert.strictEqual(S.coordsFromHtml('<html>nothing</html>'), null);
+assert.strictEqual(S.titleFromHtml('<meta content="麺屋 一番 · 〒544-0001 大阪府..." property="og:title">'), '麺屋 一番');
+console.log('OK share-page');
